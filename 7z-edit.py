@@ -3,6 +3,7 @@ import sys
 import shutil
 import tempfile
 import subprocess
+from errno import EXDEV
 from getpass import getpass
 from pathlib import Path
 import argparse
@@ -48,6 +49,14 @@ def same_file_or_path(first, second):
         return os.path.samefile(first, second)
     except FileNotFoundError:
         return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
+
+def save_archive(source, destination):
+    try:
+        os.replace(source, destination)
+    except OSError as error:
+        if error.errno != EXDEV:
+            raise
+        copy_archive_atomically(source, destination)
 
 def copy_archive_atomically(source, destination):
     # Stage the copy on the destination filesystem before replacing the archive.
@@ -147,6 +156,8 @@ def main():
                         for folder in (temp_input_folder, temp_output_folder)
                     ):
                         raise SZEditException("Choose a destination outside the temporary folders.")
+                    if destination.is_dir():
+                        raise SZEditException("Choose a file path for the output archive, including its filename.")
                     if log_file and same_file_or_path(output_file, log_file):
                         szedit_print("Choose an archive destination distinct from the log file.")
                         continue
@@ -160,20 +171,18 @@ def main():
                         run_7z(zip_command, f, "Compression failed.")
 
                         szedit_print(f"Moving {temp_output_file} to {output_file}...")
-                        saved_file = shutil.move(
-                            temp_output_file, output_file, copy_function=copy_archive_atomically
-                        )
+                        save_archive(temp_output_file, output_file)
                 except (OSError, SZEditException) as error:
                     szedit_print(f"Save failed. {error}")
                     szedit_print("Your edits are still available. Change the destination or try saving again.")
                     continue
 
-                szedit_print(f"Process complete. The updated file is {saved_file}.")
+                szedit_print(f"Process complete. The updated file is {output_file}.")
 
                 # A different path spelling can still point to the saved archive.
                 if os.path.exists(input_file):
                     try:
-                        if not os.path.samefile(input_file, saved_file):
+                        if not os.path.samefile(input_file, output_file):
                             os.remove(input_file)
                             szedit_print(f"Deleted the original input file {input_file}.")
                     except OSError as e:

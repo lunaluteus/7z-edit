@@ -96,6 +96,20 @@ class ArchiveSaveTest(unittest.TestCase):
         self.assertIn("Choose a destination outside the temporary folders", output)
         self.assertEqual(self.content("edited.7z"), b"edited")
 
+    def test_directory_destination_requires_an_archive_filename(self):
+        archive = self.make_archive("archive.7z")
+        destination = self.root / "existing.7z"
+        destination.mkdir()
+
+        status, output = self.edit_archive(
+            archive.name, "mv", destination.name, "wq", "mv", "edited.7z", "wq"
+        )
+
+        self.assertEqual(status, 0, output)
+        self.assertIn("Choose a file path for the output archive", output)
+        self.assertEqual(list(destination.iterdir()), [])
+        self.assertEqual(self.content("edited.7z"), b"edited")
+
     def test_interrupted_copy_keeps_existing_archive(self):
         archive = self.make_archive("archive.7z")
         original = archive.read_bytes()
@@ -105,7 +119,7 @@ class ArchiveSaveTest(unittest.TestCase):
             raise OSError(ENOSPC, "Simulated disk full")
 
         with (
-            patch("os.rename", side_effect=OSError(EXDEV, "Simulated cross-device move")),
+            patch("os.replace", side_effect=OSError(EXDEV, "Simulated cross-device move")),
             patch("shutil.copyfile", side_effect=partial_copy),
         ):
             status, output = self.edit_archive(archive.name, "wq", "q")
