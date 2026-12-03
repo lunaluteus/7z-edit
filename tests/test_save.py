@@ -150,6 +150,20 @@ class ArchiveSaveTest(unittest.TestCase):
                 self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
                 self.assertEqual(self.content(archive.name), b"edited")
 
+    @unittest.skipUnless(os.name == "posix", "Requires POSIX permissions")
+    def test_renamed_archive_keeps_input_permissions(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        archive = self.make_archive("archive.7z")
+        archive.chmod(0o600)
+        renamed = self.root / "renamed.7z"
+
+        status, output = self.edit_archive(archive.name, "mv", renamed.name, "wq")
+
+        self.assertEqual(status, 0, output)
+        self.assertEqual(renamed.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(self.content(renamed.name), b"edited")
+        self.assertFalse(archive.exists())
+
     def test_interrupted_copy_keeps_existing_archive(self):
         archive = self.make_archive("archive.7z")
         original = archive.read_bytes()

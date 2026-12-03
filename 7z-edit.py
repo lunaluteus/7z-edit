@@ -57,14 +57,17 @@ def archive_revision(filename):
         return None
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
-def save_archive(source, destination, check_destination):
-    check_destination()
-    destination_mode = None
+def archive_permissions(filename, fallback=None):
     if os.name == "posix":
         try:
-            destination_mode = os.stat(destination).st_mode & 0o777
+            return os.stat(filename).st_mode & 0o777
         except FileNotFoundError:
             pass
+    return fallback
+
+def save_archive(source, destination, check_destination, input_mode):
+    check_destination()
+    destination_mode = archive_permissions(destination, fallback=input_mode)
 
     if destination_mode is not None:
         source_mode = os.stat(source).st_mode & 0o777
@@ -155,6 +158,7 @@ def main():
         # --- Decompress the input file ---
         password = ""
         input_revision = archive_revision(input_file)
+        input_mode = archive_permissions(input_file) if input_revision is not None else None
         if input_revision is not None:
             password = szedit_getpass("Enter the password for decryption and encryption (leave blank if none): ")
             unzip_command = ["7z", "x", "-y", f"-p{password}", f"-o{temp_input_folder}", "--", input_file]
@@ -200,7 +204,7 @@ def main():
                         run_7z(zip_command, f, "Compression failed.")
 
                         szedit_print(f"Moving {temp_output_file} to {output_file}...")
-                        save_archive(temp_output_file, output_file, check_destination)
+                        save_archive(temp_output_file, output_file, check_destination, input_mode)
                 except (OSError, SZEditException) as error:
                     szedit_print(f"Save failed. {error}")
                     szedit_print("Your edits are still available. Change the destination or try saving again.")
