@@ -1,0 +1,112 @@
+from contextlib import chdir, redirect_stdout
+from errno import ENOSPC, EXDEV
+from io import StringIO
+from pathlib import Path
+from unittest.mock import patch
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+
+
+SCRIPT = Path(__file__).resolve().parents[1] / "7z-edit.py"
+
+
+@unittest.skipUnless(shutil.which("7z"), "7-Zip is required")
+class ArchiveSaveTest(unittest.TestCase):
+    def setUp(self):
+        self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        (self.root / "payload.txt").write_bytes(b"original")
+
+    def make_archive(self, name):
+        subprocess.run(
+            ["7z", "a", "-sae", name, "payload.txt"],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+        )
+        return self.root / name
+
+    def content(self, archive):
+        return subprocess.check_output(
+            ["7z", "x", "-so", archive, "payload.txt"], cwd=self.root
+        )
+
+    def edit_archive(self, name, *commands, options=()):
+        main = runpy.run_path(str(SCRIPT))["main"]
+        user_input = iter(commands)
+        output = StringIO()
+
+        def edit(folder):
+            (Path(folder) / "payload.txt").write_bytes(b"edited")
+
+        with (
+            chdir(self.root),
+            redirect_stdout(output),
+            patch.object(sys, "argv", [str(SCRIPT), *options, name]),
+            patch.dict(main.__globals__, {
+                "szedit_input": lambda _: next(user_input),
+                "szedit_getpass": lambda _: "",
+                "try_open_explorer": edit,
+            }),
+        ):
+            try:
+                main()
+            except SystemExit as error:
+                return error.code, output.getvalue()
+        return 0, output.getvalue()
+
+    def test_can_retry_after_saving_to_a_missing_directory(self):
+        archive = self.make_archive("archive.7z")
+
+        status, output = self.edit_archive(
+            archive.name, "mv", "missing/edited.7z", "wq", "mv", "edited.7z", "wq"
+        )
+
+        self.assertEqual(status, 0, output)
+        self.assertIn("Save failed", output)
+        self.assertEqual(self.content("edited.7z"), b"edited")
+        self.assertFalse(archive.exists())
+
+    def test_interrupted_copy_keeps_existing_archive(self):
+        archive = self.make_archive("archive.7z")
+        original = archive.read_bytes()
+
+        def partial_copy(source, destination, **options):
+            Path(destination).write_bytes(b"partial copy")
+            raise OSError(ENOSPC, "Simulated disk full")
+
+        with (
+            patch("os.rename", side_effect=OSError(EXDEV, "Simulated cross-device move")),
+            patch("shutil.copyfile", side_effect=partial_copy),
+        ):
+            status, output = self.edit_archive(archive.name, "wq", "q")
+
+        self.assertEqual(status, 0, output)
+        self.assertIn("Simulated disk full", output)
+        self.assertEqual(archive.read_bytes(), original)
+
+    def test_log_alias_leaves_input_archive_intact(self):
+        archive = self.make_archive("archive.7z")
+        original = archive.read_bytes()
+
+        status, output = self.edit_archive(archive.name, "q", options=("--log", "./archive.7z"))
+
+        self.assertEqual(status, 1, output)
+        self.assertIn("distinct from the input archive", output)
+        self.assertEqual(archive.read_bytes(), original)
+
+    def test_save_keeps_extensionless_filename(self):
+        archive = self.make_archive("archive")
+
+        status, output = self.edit_archive(archive.name, "wq")
+
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.content(archive.name), b"edited")
+        self.assertFalse((self.root / "archive.7z").exists())
+
+
+if __name__ == "__main__":
+    unittest.main()
