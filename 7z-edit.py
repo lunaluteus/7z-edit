@@ -121,20 +121,22 @@ def main():
             user_input = szedit_input(":").strip().lower()
 
             # --- Save and exit ---
-            if user_input == 'wq': 
-                # --- Zip the files ---
-                temp_output_file = os.path.join(temp_output_folder, os.path.basename(output_file))
-                szedit_print(f"Compressing the updated files into a temporary file {temp_output_file}...")
-                zip_command = ["7z", "a", temp_output_file, f"{temp_input_folder}/*"]
-                if password: zip_command.insert(2, f"-p{password}")
-                run_7z(zip_command, f, "Compression failed.")
-                
-                # --- Move the output file to the correct location ---
-                szedit_print(f"Moving {temp_output_file} to {output_file}...")
+            if user_input == 'wq':
                 try:
-                    saved_file = shutil.move(temp_output_file, output_file)
-                except Exception as e:
-                    raise SZEditException("Failed to move the output file.", e)
+                    # Each attempt starts with a fresh archive, even after a partial write.
+                    with tempfile.TemporaryDirectory(dir=temp_output_folder) as attempt_dir:
+                        temp_output_file = os.path.join(attempt_dir, os.path.basename(output_file))
+                        szedit_print(f"Compressing the updated files into a temporary file {temp_output_file}...")
+                        zip_command = ["7z", "a", temp_output_file, f"{temp_input_folder}/*"]
+                        if password: zip_command.insert(2, f"-p{password}")
+                        run_7z(zip_command, f, "Compression failed.")
+
+                        szedit_print(f"Moving {temp_output_file} to {output_file}...")
+                        saved_file = shutil.move(temp_output_file, output_file)
+                except (OSError, SZEditException) as error:
+                    szedit_print(f"Save failed. {error}")
+                    szedit_print("Your edits are still available. Change the destination or try saving again.")
+                    continue
 
                 szedit_print(f"Process complete. The updated file is {saved_file}.")
 
