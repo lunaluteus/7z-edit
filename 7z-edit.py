@@ -42,6 +42,12 @@ def run_7z(command, log, failure_message):
     except Exception as e:
         raise SZEditException(failure_message, e)
 
+def same_file_or_path(first, second):
+    try:
+        return os.path.samefile(first, second)
+    except FileNotFoundError:
+        return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
+
 def copy_archive_atomically(source, destination):
     # Stage the copy on the destination filesystem before replacing the archive.
     destination_dir = os.path.dirname(destination) or "."
@@ -102,6 +108,9 @@ def main():
     temp_output_folder = None
     f = None
     try:
+        if log_file and same_file_or_path(input_file, log_file):
+            raise SZEditException("Choose a log path distinct from the input archive.")
+
         # --- Create a temporary folder ---
         temp_input_folder = tempfile.mkdtemp()
         temp_output_folder = tempfile.mkdtemp()
@@ -131,6 +140,9 @@ def main():
             # --- Save and exit ---
             if user_input == 'wq':
                 try:
+                    if log_file and same_file_or_path(output_file, log_file):
+                        szedit_print("Choose an archive destination distinct from the log file.")
+                        continue
                     # Each attempt starts with a fresh archive, even after a partial write.
                     with tempfile.TemporaryDirectory(dir=temp_output_folder) as attempt_dir:
                         temp_output_file = os.path.join(attempt_dir, os.path.basename(output_file))
