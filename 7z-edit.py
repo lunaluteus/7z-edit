@@ -42,6 +42,14 @@ def run_7z(command, log, failure_message):
     except Exception as e:
         raise SZEditException(failure_message, e)
 
+def copy_archive_atomically(source, destination):
+    # Stage the copy on the destination filesystem before replacing the archive.
+    destination_dir = os.path.dirname(destination) or "."
+    with tempfile.TemporaryDirectory(dir=destination_dir) as staging_dir:
+        staged_archive = os.path.join(staging_dir, "archive")
+        shutil.copy2(source, staged_archive)
+        os.replace(staged_archive, destination)
+
 def cleanup(*args):
     for temp_folder in args:
         if temp_folder and os.path.exists(temp_folder):
@@ -132,7 +140,9 @@ def main():
                         run_7z(zip_command, f, "Compression failed.")
 
                         szedit_print(f"Moving {temp_output_file} to {output_file}...")
-                        saved_file = shutil.move(temp_output_file, output_file)
+                        saved_file = shutil.move(
+                            temp_output_file, output_file, copy_function=copy_archive_atomically
+                        )
                 except (OSError, SZEditException) as error:
                     szedit_print(f"Save failed. {error}")
                     szedit_print("Your edits are still available. Change the destination or try saving again.")
