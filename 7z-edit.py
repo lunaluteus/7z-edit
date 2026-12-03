@@ -147,7 +147,8 @@ def main():
                     with tempfile.TemporaryDirectory(dir=temp_output_folder) as attempt_dir:
                         temp_output_file = os.path.join(attempt_dir, os.path.basename(output_file))
                         szedit_print(f"Compressing the updated files into a temporary file {temp_output_file}...")
-                        zip_command = ["7z", "a", temp_output_file, f"{temp_input_folder}/*"]
+                        # Keep the exact archive name even when it has no extension.
+                        zip_command = ["7z", "a", temp_output_file, f"{temp_input_folder}/*", "-sae"]
                         if password: zip_command.insert(2, f"-p{password}")
                         run_7z(zip_command, f, "Compression failed.")
 
