@@ -110,6 +110,24 @@ class ArchiveSaveTest(unittest.TestCase):
         self.assertEqual(list(destination.iterdir()), [])
         self.assertEqual(self.content("edited.7z"), b"edited")
 
+    def test_archive_changed_during_edit_is_preserved_on_retry(self):
+        archive = self.make_archive("archive.7z")
+        (self.root / "payload.txt").write_bytes(b"external edit")
+        updated = self.make_archive("external.7z")
+
+        def replace_original(_):
+            updated.replace(archive)
+            return "wq"
+
+        status, output = self.edit_archive(
+            archive.name, replace_original, "mv", "edited.7z", "wq"
+        )
+
+        self.assertEqual(status, 0, output)
+        self.assertEqual(self.content(archive.name), b"external edit")
+        self.assertEqual(self.content("edited.7z"), b"edited")
+        self.assertIn("The input archive changed during editing", output)
+
     def test_interrupted_copy_keeps_existing_archive(self):
         archive = self.make_archive("archive.7z")
         original = archive.read_bytes()

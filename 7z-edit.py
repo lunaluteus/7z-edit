@@ -50,20 +50,28 @@ def same_file_or_path(first, second):
     except FileNotFoundError:
         return os.path.normcase(os.path.realpath(first)) == os.path.normcase(os.path.realpath(second))
 
-def save_archive(source, destination):
+def archive_revision(filename):
+    try:
+        stat = os.stat(filename)
+    except FileNotFoundError:
+        return None
+    return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
+
+def save_archive(source, destination, check_destination):
+    check_destination()
     try:
         os.replace(source, destination)
+        return
     except OSError as error:
         if error.errno != EXDEV:
             raise
-        copy_archive_atomically(source, destination)
 
-def copy_archive_atomically(source, destination):
     # Stage the copy on the destination filesystem before replacing the archive.
     destination_dir = os.path.dirname(destination) or "."
     with tempfile.TemporaryDirectory(dir=destination_dir) as staging_dir:
         staged_archive = os.path.join(staging_dir, "archive")
         shutil.copy2(source, staged_archive)
+        check_destination()
         os.replace(staged_archive, destination)
 
 def cleanup(*args):
@@ -130,7 +138,8 @@ def main():
 
         # --- Decompress the input file ---
         password = ""
-        if os.path.exists(input_file):
+        input_revision = archive_revision(input_file)
+        if input_revision is not None:
             password = szedit_getpass("Enter the password for decryption and encryption (leave blank if none): ")
             unzip_command = ["7z", "x", "-y", f"-p{password}", f"-o{temp_input_folder}", "--", input_file]
             run_7z(unzip_command, f, "Decompression failed. Check your password or the file integrity.")
@@ -142,6 +151,10 @@ def main():
         szedit_print(f"Please edit the files in the temporary folder {temp_input_folder}...")
         try_open_explorer(temp_input_folder)
     
+        def check_destination():
+            if same_file_or_path(input_file, output_file) and archive_revision(input_file) != input_revision:
+                raise SZEditException("The input archive changed during editing. Choose a different output path.")
+
         # --- Wait for user to finish editing ---
         while True:
             szedit_print("Enter 'wq' to save and exit, 'q' to exit without saving, 'p' to reset the password, 'mv' to rename")
@@ -171,7 +184,7 @@ def main():
                         run_7z(zip_command, f, "Compression failed.")
 
                         szedit_print(f"Moving {temp_output_file} to {output_file}...")
-                        save_archive(temp_output_file, output_file)
+                        save_archive(temp_output_file, output_file, check_destination)
                 except (OSError, SZEditException) as error:
                     szedit_print(f"Save failed. {error}")
                     szedit_print("Your edits are still available. Change the destination or try saving again.")
@@ -183,8 +196,11 @@ def main():
                 if os.path.exists(input_file):
                     try:
                         if not os.path.samefile(input_file, output_file):
-                            os.remove(input_file)
-                            szedit_print(f"Deleted the original input file {input_file}.")
+                            if archive_revision(input_file) == input_revision:
+                                os.remove(input_file)
+                                szedit_print(f"Deleted the original input file {input_file}.")
+                            else:
+                                szedit_print(f"Kept the changed input archive {input_file}.")
                     except OSError as e:
                         szedit_print(f"Warning: Failed to delete the input file {input_file}. {e}")
                 
