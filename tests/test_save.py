@@ -3,6 +3,7 @@ from errno import ENOSPC, EXDEV
 from io import StringIO
 from pathlib import Path
 from unittest.mock import patch
+import os
 import runpy
 import shutil
 import subprocess
@@ -127,6 +128,27 @@ class ArchiveSaveTest(unittest.TestCase):
         self.assertEqual(self.content(archive.name), b"external edit")
         self.assertEqual(self.content("edited.7z"), b"edited")
         self.assertIn("The input archive changed during editing", output)
+
+    @unittest.skipUnless(os.name == "posix", "Requires POSIX permissions")
+    def test_existing_archive_keeps_its_permissions(self):
+        self.addCleanup(os.umask, os.umask(0o022))
+        replace = os.replace
+        for cross_device in (False, True):
+            with self.subTest(cross_device=cross_device):
+                archive = self.make_archive(f"archive-{cross_device}.7z")
+                archive.chmod(0o600)
+
+                def replace_file(source, destination):
+                    if cross_device and Path(source).name == archive.name:
+                        raise OSError(EXDEV, "Simulated cross-device move")
+                    replace(source, destination)
+
+                with patch("os.replace", side_effect=replace_file):
+                    status, output = self.edit_archive(archive.name, "wq")
+
+                self.assertEqual(status, 0, output)
+                self.assertEqual(archive.stat().st_mode & 0o777, 0o600)
+                self.assertEqual(self.content(archive.name), b"edited")
 
     def test_interrupted_copy_keeps_existing_archive(self):
         archive = self.make_archive("archive.7z")

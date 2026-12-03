@@ -59,18 +59,34 @@ def archive_revision(filename):
 
 def save_archive(source, destination, check_destination):
     check_destination()
+    destination_mode = None
+    if os.name == "posix":
+        try:
+            destination_mode = os.stat(destination).st_mode & 0o777
+        except FileNotFoundError:
+            pass
+
+    if destination_mode is not None:
+        source_mode = os.stat(source).st_mode & 0o777
+        os.chmod(source, destination_mode)
+
     try:
         os.replace(source, destination)
         return
     except OSError as error:
         if error.errno != EXDEV:
             raise
+        if destination_mode is not None:
+            # Keep the temporary source readable while copying it.
+            os.chmod(source, source_mode)
 
     # Stage the copy on the destination filesystem before replacing the archive.
     destination_dir = os.path.dirname(destination) or "."
     with tempfile.TemporaryDirectory(dir=destination_dir) as staging_dir:
         staged_archive = os.path.join(staging_dir, "archive")
         shutil.copy2(source, staged_archive)
+        if destination_mode is not None:
+            os.chmod(staged_archive, destination_mode)
         check_destination()
         os.replace(staged_archive, destination)
 
