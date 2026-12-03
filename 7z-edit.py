@@ -243,7 +243,7 @@ def main():
 
             # --- Change the output file name ---
             elif user_input == 'mv':
-                new_output_file = szedit_input(f"Enter the new output file path (current: {output_file}): ").strip()
+                new_output_file = szedit_input(f"Enter the new output file path (current: {output_file}): ")
                 if new_output_file:
                     output_file = new_output_file
                     szedit_print(f"The output file has been changed to {output_file}.")

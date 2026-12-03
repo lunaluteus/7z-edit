@@ -201,6 +201,17 @@ class ArchiveSaveTest(unittest.TestCase):
         self.assertEqual(self.content(archive.name), b"edited")
         self.assertFalse((self.root / "archive.7z").exists())
 
+    def test_rename_preserves_spaces_in_unicode_filename(self):
+        source = self.make_archive("音乐 source.7z")
+        destination = "  演奏 draft.7z"
+
+        status, output = self.edit_archive(source.name, "mv", destination, "wq")
+
+        self.assertEqual(status, 0, output)
+        self.assertTrue((self.root / destination).is_file(), output)
+        self.assertFalse((self.root / destination.strip()).exists())
+        self.assertEqual(self.content(destination), b"edited")
+
 
 if __name__ == "__main__":
     unittest.main()
