@@ -13,9 +13,10 @@ import unittest
 
 
 SCRIPT = Path(__file__).resolve().parents[1] / "7z-edit.py"
+SEVEN_ZIP = shutil.which("7z") or shutil.which("7zz")
 
 
-@unittest.skipUnless(shutil.which("7z"), "7-Zip is required")
+@unittest.skipUnless(SEVEN_ZIP, "7-Zip is required")
 class ArchiveSaveTest(unittest.TestCase):
     def setUp(self):
         self.root = Path(self.enterContext(tempfile.TemporaryDirectory()))
@@ -23,7 +24,7 @@ class ArchiveSaveTest(unittest.TestCase):
 
     def make_archive(self, name):
         subprocess.run(
-            ["7z", "a", "-sae", name, "payload.txt"],
+            [SEVEN_ZIP, "a", "-sae", name, "payload.txt"],
             cwd=self.root,
             check=True,
             capture_output=True,
@@ -32,7 +33,7 @@ class ArchiveSaveTest(unittest.TestCase):
 
     def content(self, archive):
         return subprocess.check_output(
-            ["7z", "x", "-so", archive, "payload.txt"], cwd=self.root
+            [SEVEN_ZIP, "x", "-so", archive, "payload.txt"], cwd=self.root
         )
 
     def edit_archive(self, name, *commands, options=()):

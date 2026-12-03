@@ -134,8 +134,11 @@ def main():
         sys.exit(1)
     
     try:
-        # --- Check if 7z is installed ---
-        check_executable("7z")
+        # --- Find the installed 7-Zip executable ---
+        executable = shutil.which("7z") or shutil.which("7zz")
+        if executable is None:
+            raise SZEditException("7-Zip is not installed or not in the PATH (looked for 7z and 7zz).")
+        check_executable(executable)
     except Exception as e:
         print(e)
         sys.exit(1)
@@ -161,7 +164,7 @@ def main():
         input_mode = archive_permissions(input_file) if input_revision is not None else None
         if input_revision is not None:
             password = szedit_getpass("Enter the password for decryption and encryption (leave blank if none): ")
-            unzip_command = ["7z", "x", "-y", f"-p{password}", f"-o{temp_input_folder}", "--", input_file]
+            unzip_command = [executable, "x", "-y", f"-p{password}", f"-o{temp_input_folder}", "--", input_file]
             run_7z(unzip_command, f, "Decompression failed. Check your password or the file integrity.")
             szedit_print("Decompression complete.")
         else:    
@@ -199,7 +202,7 @@ def main():
                         temp_output_file = os.path.join(attempt_dir, os.path.basename(output_file))
                         szedit_print(f"Compressing the updated files into a temporary file {temp_output_file}...")
                         # Keep the exact archive name even when it has no extension.
-                        zip_command = ["7z", "a", temp_output_file, f"{temp_input_folder}/*", "-sae"]
+                        zip_command = [executable, "a", temp_output_file, f"{temp_input_folder}/*", "-sae"]
                         if password: zip_command.insert(2, f"-p{password}")
                         run_7z(zip_command, f, "Compression failed.")
 
