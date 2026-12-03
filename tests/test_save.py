@@ -39,15 +39,23 @@ class ArchiveSaveTest(unittest.TestCase):
         user_input = iter(commands)
         output = StringIO()
 
+        checkout = None
+
         def edit(folder):
-            (Path(folder) / "payload.txt").write_bytes(b"edited")
+            nonlocal checkout
+            checkout = Path(folder)
+            (checkout / "payload.txt").write_bytes(b"edited")
+
+        def prompt(_):
+            command = next(user_input)
+            return command(checkout) if callable(command) else command
 
         with (
             chdir(self.root),
             redirect_stdout(output),
             patch.object(sys, "argv", [str(SCRIPT), *options, name]),
             patch.dict(main.__globals__, {
-                "szedit_input": lambda _: next(user_input),
+                "szedit_input": prompt,
                 "szedit_getpass": lambda _: "",
                 "try_open_explorer": edit,
             }),
@@ -69,6 +77,24 @@ class ArchiveSaveTest(unittest.TestCase):
         self.assertIn("Save failed", output)
         self.assertEqual(self.content("edited.7z"), b"edited")
         self.assertFalse(archive.exists())
+
+    def test_checkout_destination_keeps_edits_available_for_a_retry(self):
+        archive = self.make_archive("archive.7z")
+        original = archive.read_bytes()
+
+        def persistent_destination(_):
+            self.assertEqual(archive.read_bytes(), original)
+            return "edited.7z"
+
+        status, output = self.edit_archive(
+            archive.name,
+            "mv", lambda checkout: str(checkout / "discarded.7z"), "wq",
+            "mv", persistent_destination, "wq",
+        )
+
+        self.assertEqual(status, 0, output)
+        self.assertIn("Choose a destination outside the temporary folders", output)
+        self.assertEqual(self.content("edited.7z"), b"edited")
 
     def test_interrupted_copy_keeps_existing_archive(self):
         archive = self.make_archive("archive.7z")

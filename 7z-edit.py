@@ -4,6 +4,7 @@ import shutil
 import tempfile
 import subprocess
 from getpass import getpass
+from pathlib import Path
 import argparse
 
 class SZEditException(Exception):
@@ -140,6 +141,12 @@ def main():
             # --- Save and exit ---
             if user_input == 'wq':
                 try:
+                    destination = Path(output_file).resolve()
+                    if any(
+                        destination.is_relative_to(Path(folder).resolve())
+                        for folder in (temp_input_folder, temp_output_folder)
+                    ):
+                        raise SZEditException("Choose a destination outside the temporary folders.")
                     if log_file and same_file_or_path(output_file, log_file):
                         szedit_print("Choose an archive destination distinct from the log file.")
                         continue
